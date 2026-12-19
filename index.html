@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="游戏库：十二款网页小游戏，点击封面观看实机演示，点击全屏游玩。">
+<meta name="theme-color" content="#f5faff">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>游戏库</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5faff;color:#101824;font:14px/1.5 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+button:focus-visible{outline:3px solid #2873c7;outline-offset:4px}
+[hidden]{display:none!important}
+main{width:min(1176px,calc(100% - 80px));margin:auto;padding:25px 0 68px}
+h1,h2,p,h3{margin:0}
+h1{font-size:28px;font-weight:900;line-height:36px;letter-spacing:.3px}
+.lead{font-size:16px;color:#486381;margin:5px 0 11px}
+#shelf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 11px}
+.cover{width:100%;display:block;aspect-ratio:4/3;position:relative;overflow:hidden;border-radius:20px;box-shadow:0 4px 14px #25395022;background:#d1e6f0}
+.cover img{height:100%;width:100%;object-fit:cover;display:block;transition:transform .25s}
+.cover:hover img{transform:scale(1.035)}
+.watch{position:absolute;bottom:10px;left:10px;color:white;font-size:13px;font-weight:bold;display:flex;align-items:center;gap:6px;background:#0a1724c9;border-radius:18px;padding:3px 12px;line-height:20px}
+.watch:before{content:'';border-left:9px solid white;border-block:5px solid transparent}
+.details{padding:10px 2px 0}
+h2{font-weight:800;font-size:17px;line-height:24px}
+h2 button:hover{color:#185da6}
+.desc{color:#334f70;font-size:14px;line-height:20px;margin:4px 0 9px}
+.row,.tags,.action,.foot,.title{display:flex;align-items:center}
+.row,.foot,.title{justify-content:space-between;gap:12px}
+.tags{gap:6px;flex-wrap:wrap}
+.tags span{background:#ebeff3;color:#314b69;border-radius:8px;padding:4px 10px;font-size:13px;line-height:19px}
+.action{flex-shrink:0;font-size:14px;gap:5px;font-weight:700;color:#135cad;padding:4px 0}
+.action:hover{color:#00316a;text-decoration:underline}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+dialog{margin:auto;border:0;border-radius:18px;padding:0;max-width:94vw;width:min(800px,calc((100dvh - 166px)*1.543));max-height:96dvh;background:white;color:inherit;box-shadow:0 22px 80px #08173545}
+dialog::backdrop{background:#081628ad}
+.title{padding:12px 18px;font-size:17px}
+.title button,#back{display:grid;place-items:center;width:34px;height:34px;border-radius:50%}
+.title button:hover{background:#ecf2fa}
+video{width:100%;display:block;background:#05090b;aspect-ratio:750/486}
+dialog[data-portrait]{width:min(560px,94vw)}
+dialog[data-portrait] video{height:min(66dvh,675px);object-fit:contain}
+@media(max-height:510px){dialog[data-portrait] video{height:58dvh}}
+.foot{padding:16px 20px}
+.foot p{color:#3a5370;font-size:14px}
+.foot .action{color:white;background:#16599e;padding:10px 17px;border-radius:10px;white-space:nowrap;text-decoration:none}
+.foot .action:hover{background:#104378}
+#stage{background:#05090b;position:fixed;inset:0;z-index:5;width:100%;height:100%;overflow:hidden}
+iframe{border:0;display:block;width:100%;height:100%}
+#back{position:absolute;left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));background:#101823ae;color:white;box-shadow:0 1px 4px #0003}
+#back:hover{background:#101823}
+#back svg{width:21px;height:21px}
+@media(max-width:1020px){#shelf{grid-template-columns:repeat(3,minmax(0,1fr))}main{width:calc(100% - 48px)}}
+@media(max-width:760px){#shelf{grid-template-columns:repeat(2,minmax(0,1fr))}main{width:calc(100% - 36px)}.foot{align-items:stretch;flex-direction:column}.foot .action{justify-content:center}.lead{font-size:14px}h1{font-size:25px}}
+@media(max-width:520px){#shelf{grid-template-columns:1fr}.cover{border-radius:17px}main{padding-top:20px}}
+@media(max-height:510px){dialog{width:min(95vw,112dvh)}.foot p{display:none}.foot{padding:6px 12px;align-items:center}.title{padding:3px 12px}.foot .action{padding:5px 14px}}
+@media(prefers-reduced-motion:reduce){.cover img{transition:none}}
+.notice{
+ display:flex;align-items:center;gap:10px;width:fit-content;max-width:100%;
+ margin:0;padding:11px 18px 11px 14px;border-radius:24px;
+ background:linear-gradient(130deg,rgba(255,255,255,.96),rgba(249,251,255,.78));
+ border:1px solid #fff;box-shadow:0 1px 3px #23395d0c,0 6px 22px #23395d10,inset 0 0 0 .5px #344a680a;
+ backdrop-filter:blur(20px) saturate(155%);color:#445063;
+ font:500 14px/21px "PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+ letter-spacing:.15px;opacity:0;transform-origin:50% 0;pointer-events:none;
+}
+.notice svg{width:19px;height:19px;flex:none;color:#e51b30}
+.notice{width:100%;margin:9px 0 5px;padding:7px 14px;font-size:15px;line-height:22.5px;border-radius:19px}
+@media(max-width:760px){.notice{font-size:14px;line-height:21px}}
+.notice.show{animation:notice-in 1400ms cubic-bezier(.26,0,.23,1.155) 340ms both}
+@keyframes notice-in{
+ from{opacity:0;transform:translate3d(0,-13px,0) scale(.94,.73)}
+ to{opacity:1;transform:translate3d(0,0,0) scale(1,1)}
+}
+@media(prefers-reduced-motion:reduce){
+ .notice.show{animation:notice-fade .25s .34s both}
+ @keyframes notice-fade{from{opacity:0}to{opacity:1}}
+}
+h2{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+h2 button{text-align:left}
+.rating{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px;font-weight:500;color:#486381}
+.stars{font:16px/1 "Segoe UI Symbol",sans-serif;color:#d67a00;letter-spacing:1px}
+</style>
+</head>
+<body>
+<main><h1>游戏库</h1><p class="notice"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M11 11h1v6m-1.5 0h3"/><circle cx="12" cy="7.2" r="1.2" fill="currentColor" stroke="none"/></svg>以下游戏均为初步游戏玩法雏形，用鼠标代替脚踏。并非最终游戏画面和品质</p><p class="lead">点击封面看实机演示，或直接全屏游玩。</p><section id="shelf" aria-label="游戏列表"></section></main>
+<dialog aria-labelledby="caption">
+<div class="title"><h3 id="caption"></h3><button aria-label="关闭演示" id="close"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
+<video controls playsinline preload="none" aria-label="实机演示"></video>
+<div class="foot"><p id="help"></p><button class="action" id="go"></button></div>
+</dialog>
+<section id="stage" hidden><iframe title="游戏画面" allow="autoplay; fullscreen"></iframe><button id="back" title="返回游戏库" aria-label="返回游戏库"><svg viewBox="0 0 24 24"><path d="M11 5L4 12l7 7M4 12h16"/></svg></button></section>
+<template><article>
+<button class="cover"><img alt=""><span class="watch">观看</span></button>
+<div class="details"><h2><button></button></h2><p class="desc"></p><div class="row"><div class="tags"></div><button class="action"></button></div></div>
+</article></template>
+<script>
+const games=[{"name":"僵尸机器人 Zombots","desc":"拦住空降的机器人，别让它们冲出街口。按下橙色按钮，一次清空整条街！","help":"左键点击或按住拖动，避开救护车。空格暂停，Esc 返回游戏库。","tags":["地板","鼠标"],"poster":"assets/posters/01-zombots.png","demo":"assets/demos/01-zombots.webm","html":"assets/games/01-zombots.html"},{"name":"守护水晶宝宝","desc":"踩红格吸收火球，踩黄格反击。每波结束选技能，看看你能守住多少波！","help":"鼠标点击亮格，空格暂停，Esc 返回游戏库。","tags":["地板","鼠标"],"ratio":"8 / 5","poster":"assets/posters/02-crystal-baby.jpg","demo":"assets/demos/02-crystal-baby.webm","html":"assets/games/02-crystal-baby.html"},{"name":"弹弹球双人版","desc":"两人各守一边，接住越来越快的弹球。让球越过对方挡板就能得分！","help":"左侧 W / S，右侧鼠标或 ↑ / ↓。单击或空格发球，空格暂停，R 重开，M 静音，F 投影，Esc 返回游戏库。","tags":["地板","双人","键鼠"],"ratio":"1200 / 636","poster":"assets/posters/03-paddle-ball.jpg","demo":"assets/demos/03-paddle-ball.mp4","html":"assets/games/03-paddle-ball.html"},{"name":"松林公路 · 仓鼠快跑","desc":"贴着路面穿越车流，从晴天一路跑到日落。能跑多远？","help":"左右拖动或按方向键避开车流。空格暂停，点击左上角返回游戏库。","tags":["键鼠","触屏"],"ratio":"1920 / 1080","poster":"assets/posters/04-hamster-run.png","demo":"assets/demos/04-hamster-run.webm","html":"assets/games/04-hamster-run.html"},{"name":"循迹记忆","desc":"记住蓝格亮起的顺序，按路线踩踏，完成单人记忆挑战。","help":"点击「开始」或按空格出发；记住蓝格亮起的顺序，再按顺序点击或按数字键 1–4 踩踏。F11 全屏，F 地板模式，R 重置，M 静音，Esc 返回游戏库。","tags":["地板","记忆","键鼠"],"ratio":"16 / 9","poster":"assets/posters/05-memory-path.png","demo":"assets/demos/05-memory-path.mp4","html":"assets/games/05-memory-path.html"},{"name":"拼写英文单词","desc":"按顺序点击字母拼出单词，释放魔法，与城堡巨龙展开对决。","help":"鼠标或触屏按顺序选择字母。可朗读单词、切换提示；点击左上角返回。","tags":["地板","英语","鼠标"],"ratio":"16 / 9","poster":"assets/posters/06-spell-words.png","demo":"assets/demos/06-spell-words.mp4","html":"assets/games/06-spell-words.html"},{"name":"太空酷跑","desc":"穿梭蓝色与粉色跑道，跳过陨石和火箭，收集金币开启无敌冲刺。","help":"← → 或 A、D 换道；↑、W 或空格跳跃。P 暂停，M 静音；点击左上角返回游戏库。","tags":["跑酷","键鼠","触屏"],"ratio":"16 / 9","poster":"assets/posters/07-space-run.png","demo":"assets/demos/07-space-run.mp4","html":"assets/games/07-space-run.html"},{"name":"万圣夜打地鼠","desc":"地鼠和南瓜从墓园各处探头，躲开鬼魂与炸弹，偶遇带着神秘礼物的德古拉伯爵。","help":"点击地鼠、南瓜得分，爱心回血。M 音乐，S 音效，R 重开，F 全屏，Esc 返回游戏库。","tags":["地板","鼠标"],"ratio":"16 / 9","poster":"assets/posters/08-whack-a-mole.png","demo":"assets/demos/08-whack-a-mole.mp4","html":"assets/games/08-whack-a-mole.html"},{"name":"金色律动","desc":"三轨音符随钢琴曲滚落，在黄线处踩准 D、F、J，连击挑战高分。","help":"音符到达黄线时按 D、F、J（或点击对应轨道）踩踏，双音同时按下。空格暂停，R 重开，M 切换声音，F11 全屏，Esc 或左上角箭头返回游戏库。","tags":["地板","音乐","键鼠","竖屏"],"portrait":true,"poster":"assets/posters/09-golden-rhythm.png","demo":"assets/demos/09-golden-rhythm.mp4","html":"assets/games/09-golden-rhythm.html"},{"name":"林间抓昆虫","desc":"在林间点击捕捉蝴蝶、甲虫与青蛙，收集 12 种昆虫图鉴。","help":"点击昆虫捕捉，方向键或 Tab 选择目标、空格捕捉；H 查看收集记录与操作，R 重玩，F11 全屏，Esc 或左上角箭头返回游戏库。","tags":["地板","鼠标","收集"],"poster":"assets/posters/10-catch-insects.png","demo":"assets/demos/10-catch-insects.mp4","html":"assets/games/10-catch-insects.html"},{"name":"饥饿章鱼","desc":"看章鱼想吃什么，点中对应的鱼或螃蟹。发光金鱼能补充生命！","help":"点击与气泡颜色和种类相同的鱼或螃蟹，避开垃圾。P 暂停，M 静音，H 隐藏界面，Esc 返回游戏库。","tags":["地板","鼠标","单人"],"ratio":"1920 / 996","poster":"assets/posters/11-hungry-octopus.png","demo":"assets/demos/11-hungry-octopus.mp4","html":"assets/games/11-hungry-octopus.html"},{"name":"地板变岩浆","desc":"地板即将碎裂！双脚踩稳绿圈，碰到岩浆立即结束。能坚持 12 轮吗？","help":"点击开始，移动鼠标控制双脚印，让双脚停在绿圈格内，任一只脚碰到岩浆立即结束本局。P 暂停，H 隐藏界面，M 静音，F 全屏，Esc 返回游戏库。","tags":["地板","鼠标","单人"],"ratio":"1280 / 720","poster":"assets/posters/12-floor-lava.png","demo":"assets/demos/12-floor-lava.mp4","html":"assets/games/12-floor-lava.html"}];
+const difficulty={"林间抓昆虫": 1, "饥饿章鱼": 1, "僵尸机器人 Zombots": 1, "太空酷跑": 1, "万圣夜打地鼠": 1, "循迹记忆": 2, "弹弹球双人版": 2, "金色律动": 3, "松林公路 · 仓鼠快跑": 3, "拼写英文单词": 3, "地板变岩浆": 3, "守护水晶宝宝": 4};
+const $=s=>document.querySelector(s),stage=$('#stage'),frame=$('iframe'),modal=$('dialog'),demo=$('video');
+const playIcon='<svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5"/></svg>全屏游玩';
+let active,previous,playing=false,full=false,keepStageOnExit=false;
+function preview(g){
+ active=g;$('#go').innerHTML=g.native?'启动游戏 ↗':playIcon;
+ $('#caption').textContent=g.name+' · 实机演示';
+ $('#help').textContent=g.help;
+ modal.toggleAttribute('data-portrait',!!g.portrait);
+ demo.style.aspectRatio=g.portrait?'auto':(g.ratio||'750 / 486');
+ demo.hidden=!g.demo; $('#help').textContent=g.demo?g.help:'实机演示尚未录制：原版程序被本机 Windows 应用程序控制策略拦截。封面为示意图。';demo.poster=g.poster;if(g.demo)demo.src=g.demo;modal.showModal();if(g.demo)demo.play().catch(()=>{})
+}
+function stopDemo(){demo.pause();demo.removeAttribute('src');demo.load()}
+$('#close').onclick=()=>modal.close();
+modal.onclose=stopDemo;
+modal.onclick=e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}};
+window.addEventListener('message',e=>{
+ if(e.source!==frame.contentWindow||!playing)return;
+ if(e.data?.type==='moon-exit'||e.data?.type==='memory-exit'||e.data?.type==='gold-exit'||e.data?.type==='bug-exit')leave();
+ if(e.data?.type==='moon-fullscreen'||e.data?.type==='memory-fullscreen'||e.data?.type==='gold-fullscreen'||e.data?.type==='bug-fullscreen')toggleGameFullscreen();
+});
+function launch(g){
+ if(g.native){if(modal.open)modal.close();if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage('launch-memory')}else{alert('请双击「启动游戏库.exe」后启动循迹记忆，或打开「游戏」文件夹中的原版程序。')}return;}
+ if(modal.open){stopDemo();modal.close()}
+ active=g;previous=g.button;$('#back').hidden=g===games[3];playing=true;stage.hidden=false;
+ document.body.style.overflow='hidden';document.querySelector('main').inert=true;
+ if(stage.requestFullscreen)stage.requestFullscreen().catch(()=>{});
+ else if(stage.webkitRequestFullscreen)stage.webkitRequestFullscreen();
+ frame.src=g.html;
+ frame.focus()
+}
+function leave(){
+ if(!playing)return;
+ playing=false;full=false;keepStageOnExit=false;$('#back').hidden=false;
+ if(document.fullscreenElement===stage)document.exitFullscreen().catch(()=>{});
+ else if(document.webkitFullscreenElement===stage)document.webkitExitFullscreen();
+ frame.src='about:blank';stage.hidden=true;document.body.style.overflow='';$('main').inert=false;previous.focus({preventScroll:true})
+}
+function toggleGameFullscreen(){
+ if(!playing)return;
+ if(document.fullscreenElement===stage){
+  keepStageOnExit=true;
+  document.exitFullscreen().catch(()=>{keepStageOnExit=false});
+ }else if(stage.requestFullscreen){
+  stage.requestFullscreen().catch(()=>{});
+ }
+}
+function onFull(){
+ const el=document.fullscreenElement||document.webkitFullscreenElement;
+ if(el===stage){full=true;return}
+ if(keepStageOnExit){keepStageOnExit=false;full=false;return}
+ if(full)leave()
+}
+document.addEventListener('fullscreenchange',onFull);
+document.addEventListener('webkitfullscreenchange',onFull);
+window.onkeydown=e=>{if(playing&&e.key==='Escape')leave()};
+$('#back').onclick=leave;$('#go').innerHTML=playIcon;$('#go').onclick=()=>launch(active);
+for(const g of Object.keys(difficulty).map(name=>games.find(item=>item.name===name))){
+ const card=$('template').content.firstElementChild.cloneNode(true),find=s=>card.querySelector(s);
+ find('img').src=g.poster;find('.cover').setAttribute('aria-label','观看'+g.name+'实机演示');
+ find('h2 button').textContent=g.name;
+ const rating=document.createElement('span'),n=difficulty[g.name];
+ rating.className='rating';rating.setAttribute('aria-label','难度 '+n+' 星');
+ rating.innerHTML='难度 <span class="stars" aria-hidden="true">'+'★'.repeat(n)+'</span>';
+ find('h2').append(rating);find('.desc').textContent=g.desc;
+ find('.cover').onclick=()=>preview(g);if(!g.demo)find('.watch').textContent='演示待补充';
+ g.button=find('.action');g.button.innerHTML=g.native?'启动游戏 ↗':playIcon;g.button.onclick=find('h2 button').onclick=()=>launch(g);
+ for(const label of g.tags){let span=document.createElement('span');span.textContent=label;find('.tags').append(span)}
+ $('#shelf').append(card)
+}
+
+window.addEventListener('load',()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+ document.querySelector('.notice').classList.add('show')
+})),{once:true})
+</script></body></html>

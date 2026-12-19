@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#040e18">
+<title>循迹记忆 · 单人挑战</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;background:#040e18;overflow:hidden}
+  body{user-select:none;-webkit-user-select:none;touch-action:none}
+  canvas{display:block;width:100vw;height:100vh;cursor:pointer;outline:none}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="循迹记忆游戏画面"></canvas>
+<p class="sr" id="help">点击开始或按空格出发；记住蓝格亮起的顺序，再按顺序点击或按数字键 1–4 踩踏。F11 全屏，F 地板模式，R 重置，M 静音，Esc 返回游戏库。</p>
+<div class="sr" id="status" role="status"></div>
+<script>
+(() => {
+"use strict";
+const cv = document.getElementById("c");
+const g = cv.getContext("2d");
+const PI = Math.PI, TAU = PI * 2;
+
+/* ---------- palette (matches the original Windows build) ---------- */
+const aqua = [45, 255, 210], blue = [0, 204, 255], white = [240, 248, 255], red = [255, 81, 91];
+const cyan = [0, 220, 251], mint = [152, 246, 230], salmon = [255, 136, 132];
+const sub = [162, 200, 212], emerald = [0, 255, 213], indianred = [205, 92, 92];
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a)})`;
+
+/* ---------- state ---------- */
+const states = ["准备出发", "记住路线", "按顺序踩踏", "踏入终点", "挑战完成"];
+let route = new Array(9).fill(0), miss = new Array(9).fill(false);
+let stage = 0, step = 0, score = 0, phase = 0, hover = -1, correct = 0, errors = 0;
+let time = 0, start = 0, wrong = -9, now = 0, lastStep = -9;
+let floor = false, mute = false, full = false;
+let lights = [];
+const mistakes = new Set();
+const events = []; // sound cue log for recording
+
+/* ---------- layout ---------- */
+let W = 0, H = 0, DPR = 1, ox = 0, oy = 0, scale = 1;
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  cv.style.width = W + "px"; cv.style.height = H + "px";
+}
+window.addEventListener("resize", resize);
+document.addEventListener("fullscreenchange", resize);
+resize();
+
+/* ---------- audio: same 12 tones as the original ---------- */
+let actx = null, buffers = [];
+function makeTone(hz, dur) {
+  const sr = 22050, n = Math.floor(sr * dur);
+  const buf = actx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr, u = 6.283185 * hz * t;
+    d[i] = 7875 * Math.min(1, i / 90) * Math.pow(1 - i / n, 2) * (Math.sin(u) + .23 * Math.sin(2.01 * u)) / 32768;
+  }
+  return buf;
+}
+function initAudio() {
+  if (actx) { if (actx.state === "suspended") actx.resume().catch(() => {}); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try {
+    actx = new AC();
+    for (let i = 0; i < 12; i++) {
+      const hz = i === 10 ? 135 : 330 * Math.pow(2, i / 8);
+      buffers[i] = makeTone(hz, i === 11 ? .48 : .16);
+    }
+  } catch (e) { actx = null; }
+}
+function play(i) {
+  events.push({ t: now, i, e: Date.now() / 1000 });
+  if (mute || !actx || !buffers[i]) return;
+  try {
+    const s = actx.createBufferSource();
+    s.buffer = buffers[i]; s.connect(actx.destination); s.start();
+  } catch (e) {}
+}
+
+/* ---------- geometry ---------- */
+const count = r => 4 - r % 2;
+const X = (r, c) => (c - (count(r) - 1) * .5) * 94;
+const Y = r => (stage % 2 === 0 ? 1 : -1) * (4 - r) * 81.4;
+const endPos = i => (stage % 2 === 0 ? 1 : -1) * (i === 90 ? 444 : -444);
+const cue = () => 2.65 - .08 * stage;
+const canStep = () => phase === 2 && now - wrong >= .08;
+
+function hexPath(x, y, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) { const a = i * PI / 3; pts.push([x + r * Math.sin(a), y + r * Math.cos(a)]); }
+  const p = pts[0], q = pts[5];
+  g.beginPath();
+  g.moveTo(p[0] * .88 + q[0] * .12, p[1] * .88 + q[1] * .12);
+  for (let i = 0; i < 6; i++) {
+    const v = pts[i], b = pts[(i + 1) % 6];
+    g.quadraticCurveTo(v[0], v[1], v[0] * .88 + b[0] * .12, v[1] * .88 + b[1] * .12);
+  }
+  g.closePath();
+}
+function inHex(cx, cy, r, px, py) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) { const a = i * PI / 3; pts.push([cx + r * Math.sin(a), cy + r * Math.cos(a)]); }
+  let inside = false;
+  for (let i = 0, j = 5; i < 6; j = i++) {
+    const xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+    if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+/* ---------- drawing primitives ---------- */
+function glowHex(x, y, r, color, w, alpha) {
+  const widths = [w + 15, w + 8, w + 3, w], alphas = [alpha * .045, alpha * .11, alpha * .23, alpha];
+  g.lineJoin = "round"; g.lineCap = "round";
+  for (let k = 0; k < 4; k++) { hexPath(x, y, r); g.lineWidth = widths[k]; g.strokeStyle = rgba(color, alphas[k]); g.stroke(); }
+}
+function glowLine(color, w, v) {
+  const widths = [w + 15, w + 8, w + 3, w], alphas = [.95 * .045, .95 * .11, .95 * .23, .95];
+  g.lineJoin = "round"; g.lineCap = "round";
+  for (let k = 0; k < 4; k++) {
+    g.beginPath(); g.moveTo(v[0], v[1]);
+    for (let i = 2; i < v.length; i += 2) g.lineTo(v[i], v[i + 1]);
+    g.lineWidth = widths[k]; g.strokeStyle = rgba(color, alphas[k]); g.stroke();
+  }
+}
+function bloom(x, y, radius, tint, brightness) {
+  if (radius <= 0 || brightness <= 0) return;
+  const gr = g.createRadialGradient(x, y, 0, x, y, radius);
+  gr.addColorStop(0, rgba(tint, 0));
+  gr.addColorStop(.24, rgba(tint, .095 * brightness));
+  gr.addColorStop(.55, rgba(tint, .52 * brightness));
+  gr.addColorStop(.84, rgba(tint, .96 * brightness));
+  gr.addColorStop(1, rgba(tint, brightness));
+  g.fillStyle = gr; g.beginPath(); g.arc(x, y, radius, 0, TAU); g.fill();
+}
+function strokeCircle(x, y, radius, color, w, alpha) {
+  if (alpha <= 0) return;
+  g.beginPath(); g.arc(x, y, Math.max(0, radius), 0, TAU);
+  g.lineWidth = w; g.strokeStyle = rgba(color, alpha); g.stroke();
+}
+function label(s, x, y, size, color, strong = false, italic = false) {
+  g.font = `${italic ? "italic " : ""}${strong ? "700" : "400"} ${size}px "Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif`;
+  g.fillStyle = rgba(color, 1);
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(s, x, y);
+}
+
+/* ---------- effects ---------- */
+function bloomTile(x, y, r, col, power, edge) {
+  const fail = col === red;
+  const body = fail ? salmon : cyan;
+  if (power > 0) {
+    hexPath(x, y, r); g.fillStyle = rgba(body, power); g.fill();
+    hexPath(x, y, r - 4); g.lineWidth = 2; g.strokeStyle = rgba(fail ? indianred : [0, 156, 202], power * .66); g.stroke();
+    bloom(x, y, r * .56, fail ? [255, 222, 198] : white, power * (fail ? .46 : .034));
+  }
+  glowHex(x, y, r, power > .35 ? body : mint, 2.25, edge);
+}
+function flash(x, y, r, px, py, age, fail) {
+  if (age < 0 || age > .49) return;
+  const t = clamp((age - .205) / .25);
+  const f = 1 - t * t * (3 - 2 * t);
+  const ice = fail ? [255, 200, 188] : [201, 232, 237];
+  glowHex(x, y, r, ice, 3, .78 * f);
+  g.save();
+  hexPath(x, y, r); g.clip();
+  hexPath(x, y, r); g.fillStyle = rgba(ice, f * f); g.fill();
+  bloom(x, y, r * 1.42, ice, f);
+  bloom(px, py, r * .63, white, .39 * f);
+  g.restore();
+}
+function insideWave(px, py, reach, v, intensity) {
+  if (v < 0 || v >= 1) return;
+  const radius = 3 + reach * (1 - Math.pow(1 - v, 1.23));
+  const alpha = intensity * ease(v / .12) * (1 - ease((v - .62) / .38));
+  strokeCircle(px, py, radius, [43, 153, 190], 16, .22 * alpha);
+  strokeCircle(px, py, radius, white, 12, .62 * alpha);
+  strokeCircle(px, py, radius, white, 7, alpha);
+}
+function contact(x, y, r, l, age) {
+  const power = (.86 + .14 * ease(age / .078)) * (1 - ease((age - .32) / .44));
+  const ice = l.fail ? [255, 217, 207] : [199, 235, 246];
+  glowHex(x, y, r, ice, 3, .92 * power);
+  g.save();
+  hexPath(x, y, r); g.clip();
+  hexPath(x, y, r); g.fillStyle = rgba(ice, power * .95); g.fill();
+  bloom(l.x, l.y, r * 1.13, white, .49 * power);
+  const dx = x - l.x, dy = y - l.y;
+  const reach = r * 1.12 + Math.sqrt(dx * dx + dy * dy);
+  insideWave(l.x, l.y, reach, age / .42, .92);
+  insideWave(l.x, l.y, reach, (age - .205) / .50, .88);
+  g.restore();
+}
+function ripple(x, y, age) {
+  if (age < 0 || age >= .55) return;
+  const u = age / .55;
+  const radius = 12 + 66 * (1 - Math.pow(1 - u, 1.52));
+  const w = 10 - 6 * u;
+  const opacity = (.46 + .54 * ease(age / .055)) * (1 - ease((age - .235) / .315));
+  const core = w * 1.72;
+  strokeCircle(x, y, radius, [12, 79, 106], w + 17, opacity * .23);
+  strokeCircle(x, y, radius, [32, 113, 141], core + 5, opacity * .37);
+  strokeCircle(x, y, radius, white, core + 3, opacity * .58);
+  strokeCircle(x, y, radius, white, core, opacity * .98);
+  strokeCircle(x, y, radius, white, core * .72, opacity);
+}
+function prism(x, y, radius, angle, power, cool) {
+  if (power < .015 || radius < .5) return;
+  g.save(); g.translate(x, y); g.rotate(angle); g.scale(radius, radius);
+  const tint = cool ? [163, 255, 250] : [255, 246, 249];
+  const tips = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (let k = 0; k < 4; k++) {
+    const a = tips[k], b = tips[(k + 1) % 4];
+    const m = [(a[0] + b[0]) * .36, (a[1] + b[1]) * .36];
+    const u = [a[0] * .43, a[1] * .43], v = [b[0] * .43, b[1] * .43];
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(m[0], m[1]); g.lineTo(b[0], b[1]); g.lineTo(v[0], v[1]); g.lineTo(u[0], u[1]); g.closePath();
+    g.fillStyle = rgba(k % 2 === 0 ? white : tint, power * (k % 2 === 0 ? 1 : .78)); g.fill();
+    g.beginPath(); g.moveTo(u[0], u[1]); g.lineTo(v[0], v[1]);
+    g.lineWidth = .087; g.strokeStyle = rgba(white, power * .85); g.stroke();
+  }
+  const rim = () => {
+    g.beginPath(); g.moveTo(tips[0][0], tips[0][1]);
+    for (let k = 0; k < 4; k++) {
+      const a = tips[k], b = tips[(k + 1) % 4], m = [(a[0] + b[0]) * .36, (a[1] + b[1]) * .36];
+      g.lineTo(m[0], m[1]); g.lineTo(b[0], b[1]);
+    }
+    g.closePath(); g.stroke();
+  };
+  g.lineJoin = "round";
+  g.lineWidth = .52; g.strokeStyle = rgba(tint, power * .11); rim();
+  g.lineWidth = .25; g.strokeStyle = rgba(tint, power * .32); rim();
+  g.lineWidth = .092; g.strokeStyle = rgba(white, power * .84); rim();
+  g.restore();
+}
+function finish() {
+  if (!((phase === 4 || phase === 5) && time < 1.60)) return;
+  const y = endPos(91);
+  g.save();
+  g.beginPath(); g.rect(-223, -603, 446, 1206); g.clip();
+  const pulse = 1 - ease((time - .14) / .48);
+  if (pulse > 0) {
+    hexPath(0, y, 71); g.fillStyle = rgba([0, 116, 111], .64 * pulse); g.fill();
+    for (let i = 24; i > 0; i--) {
+      hexPath(0, y, 71); g.lineWidth = 2 * i + 1; g.strokeStyle = rgba(emerald, pulse * (.069 - .0028 * i)); g.stroke();
+    }
+    hexPath(0, y, 71); g.lineWidth = 6; g.strokeStyle = rgba(emerald, pulse * .92); g.stroke();
+    hexPath(0, y, 71); g.lineWidth = 2.5; g.strokeStyle = rgba([187, 255, 245], pulse); g.stroke();
+  }
+  const t = Math.max(0, time - .028);
+  const reach = 1 - Math.exp(-t * 9.4);
+  const opacity = (.55 + .45 * ease(time / .052)) * (1 - ease((t - .255) / .59));
+  for (let j = 0; j < 20; j++) {
+    const a = (j + .5) * PI / 10;
+    const stagger = Math.sin(j * 21.73);
+    const spread = ease((t - .155) / .58);
+    const d = 60 + 87 * reach + spread * (9 + 18 * stagger);
+    const theta = a + spread * .16 * Math.cos(j * 16.4);
+    const x = d * Math.sin(theta), z = y + d * Math.cos(theta);
+    const edgeFade = ease((601 - Math.abs(z)) / 13);
+    const size = (j % 2 === 0 ? 12 : 10) * (1 - .44 * spread);
+    prism(x, z, size, .07 + spread * stagger * .58, opacity * edgeFade * (j % 2 === 0 ? 1 : .86), j % 2 === 1);
+  }
+  if (time > .23) for (let i = 0; i < 9; i++) {
+    const v = (time - .23 - (i % 4) * .065) / 1.07;
+    if (v < 0 || v > 1) continue;
+    const a = 2.40 * i + .4;
+    const d = 32 + v * (72 + 35 * Math.sin(i * 4.73));
+    prism(Math.sin(a) * d, y + Math.cos(a) * d, 7 + (i % 3), a * .12 + v * .52, .82 * ease(v / .18) * (1 - ease((v - .47) / .53)), i % 2 === 0);
+  }
+  g.restore();
+}
+
+/* ---------- game logic ---------- */
+function resetGame() {
+  lights = []; mistakes.clear();
+  phase = stage = step = score = correct = errors = 0; wrong = -9;
+}
+function begin() {
+  mistakes.clear(); lights = [];
+  phase = 1; time = 0; step = 0; start = now; wrong = -9; miss.fill(false);
+  let c = 1 + Math.floor(Math.random() * 2);
+  for (let i = 0; i < 9; i++) {
+    if (i > 0) c = Math.max(0, Math.min(count(i) - 1, c + Math.floor(Math.random() * 2) - (i % 2)));
+    route[i] = c;
+  }
+  if (stage === 0) route = [2, 1, 1, 0, 1, 1, 2, 1, 1];
+  play(0);
+}
+function updateTime() {
+  time = now - start;
+  lights = lights.filter(l => now - l.t <= 1.25);
+  if (phase === 1 && time >= cue()) { phase = 2; play(9); }
+  if (phase === 5 && time + 1e-8 >= 2.05) { stage++; begin(); }
+}
+function evaluate(id) {
+  if ((phase === 0 || phase === 4) && id === 90) { resetGame(); begin(); return; }
+  if (phase === 3 && id === 91) { score += 100; phase = stage === 4 ? 4 : 5; time = 0; start = now; play(11); return; }
+  if (!canStep() || id < 0 || id >= 90 || Math.floor(id / 10) < step) return;
+  if (id === step * 10 + route[step]) {
+    if (!miss[step]) { score += 10; correct++; }
+    play(step); step++; lastStep = now;
+    if (step === 9) phase = 3;
+  } else {
+    mistakes.add(id); wrong = now; errors++; miss[step] = true; play(10);
+  }
+}
+function touch(id, x, y) {
+  const prev = errors;
+  const arrival = phase === 3 && id === 91;
+  evaluate(id);
+  if (lights.length >= 32) lights.shift();
+  lights.push({ x, y, t: now, id, fail: errors > prev, arrival });
+  const st = document.getElementById("status");
+  if (st) st.textContent = `第 ${stage + 1} 关，得分 ${score}，${states[phase] || ""}`;
+}
+function press(id) {
+  if (id < 0) return;
+  touch(id, id >= 90 ? 0 : X(Math.floor(id / 10), id % 10), id >= 90 ? endPos(id) : Y(Math.floor(id / 10)));
+}
+function hit(px, py) {
+  if (scale <= 0) return -1;
+  const a = (px - ox) / scale, b = (py - oy) / scale;
+  for (let i = 90; i <= 91; i++) if (inHex(0, endPos(i), 74, a, b)) return i;
+  for (let r = 0; r < 9; r++) for (let c = 0; c < count(r); c++) if (inHex(X(r, c), Y(r), 54, a, b)) return r * 10 + c;
+  return -1;
+}
+function clickAt(px, py) {
+  if (scale <= 0) return;
+  touch(hit(px, py), (px - ox) / scale, (py - oy) / scale);
+}
+
+/* ---------- input ---------- */
+cv.addEventListener("pointerdown", e => {
+  if (e.button !== undefined && e.button !== 0) return;
+  initAudio();
+  const r = cv.getBoundingClientRect();
+  clickAt(e.clientX - r.left, e.clientY - r.top);
+});
+cv.addEventListener("pointermove", e => {
+  const r = cv.getBoundingClientRect();
+  hover = hit(e.clientX - r.left, e.clientY - r.top);
+});
+cv.addEventListener("pointerleave", () => { hover = -1; });
+
+const embedded = () => window.parent !== window;
+function toggleFullscreen() {
+  if (embedded()) { window.parent.postMessage({ type: "memory-fullscreen" }, "*"); return; }
+  try {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+  } catch (e) {}
+}
+document.addEventListener("keydown", e => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  initAudio();
+  if (k === "Escape") {
+    if (embedded()) { window.parent.postMessage({ type: "memory-exit" }, "*"); return; }
+    if (full || document.fullscreenElement) { toggleFullscreen(); full = false; }
+    else resetGame();
+    return;
+  }
+  if (k === "F11") { e.preventDefault(); toggleFullscreen(); return; }
+  if (k === "f" || k === "F") { floor = !floor; return; }
+  if (k === "m" || k === "M") { mute = !mute; return; }
+  if (k === "r" || k === "R") { resetGame(); return; }
+  if (k === " " || k === "Enter") { e.preventDefault(); press(phase === 3 ? 91 : 90); return; }
+  if (canStep() && k.length === 1 && k >= "1" && k <= "4") {
+    const i = k.charCodeAt(0) - 49;
+    if (i < count(step)) press(step * 10 + i);
+  }
+});
+
+/* ---------- frame ---------- */
+function highlights() {
+  for (const l of lights) {
+    const age = now - l.t;
+    if (l.arrival || age >= .76) continue;
+    if (l.id < 0) { if (age < .49) bloom(l.x, l.y, 38, white, .8 * (1 - age / .49)); continue; }
+    const r = Math.floor(l.id / 10);
+    contact(r >= 9 ? 0 : X(r, l.id % 10), r >= 9 ? endPos(l.id) : Y(r), r >= 9 ? 71 : 49, l, age);
+  }
+  for (const l of lights) if (!l.arrival) ripple(l.x, l.y, now - l.t);
+  finish();
+}
+function drawGo() {
+  if (!canStep()) return;
+  const age = time - cue();
+  const appear = ease(age / .16);
+  let size = .82 + .18 * appear + .036 * Math.sin(PI * ease(age / .32)) + .009 * Math.sin(age * 4);
+  const settle = step === 8 ? ease((now - lastStep) / .22) : 0;
+  size *= 1 - .12 * settle;
+  const alpha = (.68 + .32 * appear) * (1 - .21 * settle);
+  g.save();
+  g.translate(0, Math.sign(endPos(90)) * 480);
+  g.scale(size, size);
+  g.font = '900 171px "Arial Black","Segoe UI",sans-serif';
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineJoin = "round";
+  g.lineWidth = 13; g.strokeStyle = rgba([0, 67, 80], .19 * alpha); g.strokeText("GO", 0, 0);
+  g.lineWidth = 6; g.strokeStyle = rgba([12, 104, 122], .53 * alpha); g.strokeText("GO", 0, 0);
+  g.fillStyle = rgba(white, alpha); g.fillText("GO", 0, 0);
+  g.lineWidth = 1.4; g.strokeStyle = rgba(white, alpha); g.strokeText("GO", 0, 0);
+  g.restore();
+}
+function sidePanels(ext) {
+  const side = Math.min(470, (ext + 224) / 2);
+  glowLine(blue, 2, [-side - 135, -148, -side - 105, -148, -side - 92, -135, -side + 135, -135]);
+  glowLine(blue, 2, [-side - 135, -41, -side + 105, -41, -side + 135, -11]);
+  label("循迹记忆", -side, -91, 52, blue, true, true);
+  label("循迹记忆", -side - 2, -94, 52, white, true, true);
+  label("单 人 挑 战    /    0" + (stage + 1) + "   —   05", -side, 10, 18, sub, true);
+  for (let i = 0; i < 5; i++) {
+    hexPath(-side + (i - 2) * 38, 63, 12);
+    if (i <= stage) { g.fillStyle = rgba(aqua, 1); g.fill(); }
+    g.lineWidth = 2; g.strokeStyle = rgba(aqua, .8); g.stroke();
+  }
+  label("提升记忆力", -side, 193, 32, white, true);
+  label(phase === 5 ? "折返准备" : states[phase], side, -90, 35, now - wrong < .4 ? red : white, true);
+  const hints = ["点击下方「开始」", "看清蓝格亮起的顺序", "从亮边这一排选一格", "点击对面的分数格", "首次踩对 " + correct + " / 45", "到达终点  +100"];
+  label(hints[phase], side, -34, 21, sub);
+  if (phase === 1) glowLine(blue, 4, [side - 108, 10, side - 108 + 216 * Math.max(0, 1 - time / cue()), 10]);
+  else label(phase === 4 ? "总分   " + score + "   /   950" : phase === 2 ? "第 " + (step + 1) + " 步   /   9" : phase === 5 ? "即将反向出发" : "空格键", side, 16, 22, aqua, true);
+  label("鼠标点击   /   数字键 1–4", side, 106, 19, sub);
+  label("F11  全屏       F  地板模式", -side, 482, 17, sub);
+  label("R  重置       M  " + (mute ? "开声音" : "静音"), side, 482, 17, sub);
+}
+function draw() {
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ox = W / 2; oy = H / 2;
+  scale = Math.min(H / 1240, W / (floor ? 480 : 1120));
+  g.save();
+  g.translate(ox, oy); g.scale(scale, scale);
+  const ext = ox / scale, high = oy / scale;
+
+  let gr = g.createLinearGradient(0, -high, 0, high);
+  gr.addColorStop(0, rgba([6, 19, 34], 1)); gr.addColorStop(1, rgba([2, 10, 19], 1));
+  g.fillStyle = gr; g.fillRect(-ext, -high, ext * 2, high * 2);
+  gr = g.createLinearGradient(-224, 0, 224, 0);
+  gr.addColorStop(0, rgba([73, 121, 130], 1)); gr.addColorStop(.5, rgba([101, 152, 155], 1)); gr.addColorStop(1, rgba([73, 121, 130], 1));
+  g.fillStyle = gr; g.fillRect(-224, -604, 448, 1208);
+
+  for (let j = 0; j < 4; j++) {
+    g.save(); g.scale(j % 2 === 0 ? 1 : -1, j < 2 ? 1 : -1);
+    glowLine(aqua, 3, [224, 0, 224, 526, 146, 604, 0, 604]);
+    glowLine(aqua, 2, [224, 526, 224, 604, 146, 604]);
+    glowLine(aqua, 2, [180, 600, 220, 560, 220, 600, 180, 600, 196, 584, 220, 600]);
+    glowLine(aqua, 2, [220, 560, 205, 560, 220, 545]);
+    g.restore();
+  }
+
+  const pulse = .5 + .5 * Math.sin(now * 4);
+  for (let r = 0; r < 9; r++) for (let c = 0; c < count(r); c++) {
+    const id = r * 10 + c, x = X(r, c), y = Y(r);
+    let lit = 0;
+    const end = phase === 5 || phase === 4;
+    const error = mistakes.has(id) && !(r < step && route[r] === c) && (!end || (time < 1.9 && (time % .383) < .183));
+    const age = time - r * .083;
+    if (c === route[r]) {
+      if (phase === 1 && age >= 0) lit = Math.min(1, Math.max(0, (cue() - .17 - time) / .61));
+      else if (r < step) lit = 1;
+      else if (r === step && miss[r] && now - wrong > .65 && !floor) lit = .19 + .19 * pulse;
+    }
+    if (error) lit = 1;
+    const active = canStep() && r === step;
+    bloomTile(x, y, 49, error ? red : blue, lit, active && !floor ? 1 : .80);
+    if (phase === 1 && c === route[r]) flash(x, y, 49, x, y, age, false);
+    if (active && !floor && !error) label(String(c + 1), x, y, 23, white, true);
+  }
+
+  for (let i = 90; i <= 91; i++) {
+    if (i === 90 && phase === 2) continue;
+    const y = endPos(i);
+    const ready = i === 90 ? (phase === 0 || phase === 4) : phase === 3;
+    const handoff = i === 90 && phase === 3 ? 1 - ease((now - lastStep) / .24) : 0;
+    if (handoff > 0) bloom(0, y, 145, white, .34 * handoff);
+    bloomTile(0, y, 71, blue, ready ? .22 + .32 * pulse : 0, (ready || hover === i) ? 1 : .75);
+    if (i === 91) continue;
+    if (phase === 0 || phase === 4) label(phase === 0 ? "开始" : "再来", 0, y, 27, white, true);
+    else for (let k = -1; k <= 1; k++) {
+      const z = y + k * 16;
+      glowLine(aqua, 4, [-22, z + Math.sign(y) * 11, 0, z, 22, z + Math.sign(y) * 11]);
+    }
+  }
+
+  highlights();
+  drawGo();
+  label(String(score), 0, endPos(91), 39, white, true, true);
+  if (floor) { g.restore(); return; }
+  sidePanels(ext);
+  g.restore();
+}
+
+let lastFrame = performance.now();
+function frame(ts) {
+  const dt = Math.min(.05, Math.max(0, (ts - lastFrame) / 1000));
+  lastFrame = ts;
+  if (!document.hidden) { now += dt; updateTime(); draw(); }
+  requestAnimationFrame(frame);
+}
+document.addEventListener("visibilitychange", () => { lastFrame = performance.now(); });
+resetGame();
+requestAnimationFrame(frame);
+
+/* minimal debug hooks (used by the demo recorder / automated checks) */
+window.__mt = {
+  state: () => ({ phase, stage, step, score, correct, errors, time, now, floor, mute, route: route.slice(), step0: step }),
+  press,
+  clickAt,
+  events,
+  setNow: t => { now = t; time = now - start; }
+};
+})();
+</script>
+</body>
+</html>
