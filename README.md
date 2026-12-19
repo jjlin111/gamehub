@@ -15,8 +15,8 @@
 
 - `index.html`：游戏库主页与加载逻辑
 - `assets/games/`：12 款游戏页面
-- `assets/posters/`：封面图
-- `assets/demos/`：实机演示视频
+- `assets/posters/`：封面图（WebP，宽高不超过 800px）
+- `assets/demos/`：实机演示视频（H.264 MP4）
 - `favicon.svg`：站点图标
 
 ## 更新
