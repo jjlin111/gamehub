@@ -6,6 +6,10 @@
 <meta name="description" content="游戏库：十二款网页小游戏，点击封面观看实机演示，点击全屏游玩。">
 <meta name="theme-color" content="#f5faff">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://testingcf.jsdelivr.net" crossorigin>
+<link rel="dns-prefetch" href="https://gcore.jsdelivr.net">
+<link rel="dns-prefetch" href="https://fastly.jsdelivr.net">
+<link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 <title>游戏库</title>
 <style>
 *{box-sizing:border-box}
@@ -105,20 +109,66 @@ const games=[{"name":"僵尸机器人 Zombots","desc":"拦住空降的机器人�
 const difficulty={"林间抓昆虫": 1, "饥饿章鱼": 1, "僵尸机器人 Zombots": 1, "太空酷跑": 1, "万圣夜打地鼠": 1, "循迹记忆": 2, "弹弹球双人版": 2, "金色律动": 3, "松林公路 · 仓鼠快跑": 3, "拼写英文单词": 3, "地板变岩浆": 3, "守护水晶宝宝": 4};
 const $=s=>document.querySelector(s),stage=$('#stage'),frame=$('iframe'),modal=$('dialog'),demo=$('video'),loading=$('#loading'),loadingText=$('#loadingText');
 const playIcon='<svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5"/></svg>全屏游玩';
+const CDN_REV='c7668240cd621b53be2971e30b42cfa1767cedfa';
+const CDN_BASES=[
+ 'https://testingcf.jsdelivr.net/gh/jjlin111/gamehub@'+CDN_REV+'/',
+ 'https://gcore.jsdelivr.net/gh/jjlin111/gamehub@'+CDN_REV+'/',
+ 'https://fastly.jsdelivr.net/gh/jjlin111/gamehub@'+CDN_REV+'/',
+ 'https://cdn.jsdelivr.net/gh/jjlin111/gamehub@'+CDN_REV+'/'
+];
+let assetBase='';
+function pickAssetBase(){
+ return new Promise(resolve=>{
+  let remaining=CDN_BASES.length,finished=false;
+  const finish=base=>{if(finished)return;finished=true;clearTimeout(guard);resolve(base)};
+  const guard=setTimeout(()=>finish(''),1800);
+  for(const base of CDN_BASES){
+   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),1500);
+   fetch(base+'favicon.svg',{cache:'no-store',signal:ctrl.signal})
+    .then(r=>{if(!r.ok)throw 0;return r.text()})
+    .then(()=>{clearTimeout(timer);finish(base)})
+    .catch(()=>{clearTimeout(timer);if(--remaining===0)finish('')});
+  }
+ });
+}
+async function initAssetBase(){
+ let saved=null;
+ try{saved=sessionStorage.getItem('gamehubBase')}catch{}
+ if(typeof saved==='string'){assetBase=saved;return}
+ assetBase=await pickAssetBase();
+ try{sessionStorage.setItem('gamehubBase',assetBase)}catch{}
+}
+const assetUrl=rel=>assetBase+rel;
+function setImage(el,rel){
+ if(assetBase)el.onerror=()=>{el.onerror=null;el.src=rel};
+ el.src=assetUrl(rel);
+}
+function setDemoSource(g){
+ const urls=assetBase?[assetBase+g.demo,g.demo]:[g.demo];
+ let i=0;
+ demo.onerror=()=>{if(i<urls.length)demo.src=urls[i++];else demo.onerror=null};
+ if(i<urls.length)demo.src=urls[i++];
+}
 let active,previous,playing=false,full=false,keepStageOnExit=false;
 let loadingTimer=0;
+let loadSeq=0,loadAbort=null,awaitingLoad=false;
 function showLoading(){loading.hidden=false;loadingText.textContent='游戏加载中…';clearTimeout(loadingTimer);loadingTimer=setTimeout(()=>{if(playing&&!loading.hidden)loadingText.textContent='加载较慢，请稍候…（可点左上角返回）'},12000)}
 function hideLoading(){clearTimeout(loadingTimer);loading.hidden=true}
-frame.addEventListener('load',()=>{if(playing)hideLoading()});
+frame.addEventListener('load',()=>{
+ if(!playing||!awaitingLoad)return;
+ let href='';try{href=frame.contentWindow.location.href}catch{}
+ if(href==='about:blank')return;
+ awaitingLoad=false;hideLoading();
+});
 function preview(g){
  active=g;$('#go').innerHTML=g.native?'启动游戏 ↗':playIcon;
  $('#caption').textContent=g.name+' · 实机演示';
  $('#help').textContent=g.help;
  modal.toggleAttribute('data-portrait',!!g.portrait);
  demo.style.aspectRatio=g.portrait?'auto':(g.ratio||'750 / 486');
- demo.hidden=!g.demo; $('#help').textContent=g.demo?g.help:'实机演示尚未录制：原版程序被本机 Windows 应用程序控制策略拦截。封面为示意图。';demo.poster=g.poster;if(g.demo)demo.src=g.demo;modal.showModal();if(g.demo)demo.play().catch(()=>{})
+ demo.hidden=!g.demo; $('#help').textContent=g.demo?g.help:'实机演示尚未录制：原版程序被本机 Windows 应用程序控制策略拦截。封面为示意图。';demo.poster=assetUrl(g.poster);if(g.demo)setDemoSource(g);else demo.onerror=null;modal.showModal();if(g.demo)demo.play().catch(()=>{})
 }
-function stopDemo(){demo.pause();demo.removeAttribute('src');demo.load()}
+function stopDemo(){demo.onerror=null;demo.pause();demo.removeAttribute('src');demo.load()}
 $('#close').onclick=()=>modal.close();
 modal.onclose=stopDemo;
 modal.onclick=e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}};
@@ -127,6 +177,25 @@ window.addEventListener('message',e=>{
  if(e.data?.type==='moon-exit'||e.data?.type==='memory-exit'||e.data?.type==='gold-exit'||e.data?.type==='bug-exit')leave();
  if(e.data?.type==='moon-fullscreen'||e.data?.type==='memory-fullscreen'||e.data?.type==='gold-fullscreen'||e.data?.type==='bug-fullscreen')toggleGameFullscreen();
 });
+async function loadGame(g,seq){
+ if(!assetBase){awaitingLoad=true;frame.removeAttribute('srcdoc');frame.src=g.html;return}
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),25000);
+ loadAbort=ctrl;
+ try{
+  const res=await fetch(assetUrl(g.html),{signal:ctrl.signal});
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  const text=await res.text();
+  if(seq!==loadSeq||!playing)return;
+  awaitingLoad=true;frame.removeAttribute('src');frame.removeAttribute('srcdoc');frame.srcdoc=text;
+ }catch(err){
+  if(seq!==loadSeq||!playing)return;
+  loadingText.textContent='正在切换备用线路…';
+  awaitingLoad=true;frame.removeAttribute('src');frame.removeAttribute('srcdoc');frame.src=g.html;
+ }finally{
+  clearTimeout(timer);
+  if(loadAbort===ctrl)loadAbort=null;
+ }
+}
 function launch(g){
  if(g.native){if(modal.open)modal.close();if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage('launch-memory')}else{alert('请双击「启动游戏库.exe」后启动循迹记忆，或打开「游戏」文件夹中的原版程序。')}return;}
  if(modal.open){stopDemo();modal.close()}
@@ -134,15 +203,19 @@ function launch(g){
  document.body.style.overflow='hidden';document.querySelector('main').inert=true;
  if(stage.requestFullscreen)stage.requestFullscreen().catch(()=>{});
  else if(stage.webkitRequestFullscreen)stage.webkitRequestFullscreen();
- showLoading();frame.src=g.html;
+ showLoading();
+ if(loadAbort)loadAbort.abort();
+ awaitingLoad=false;
+ const seq=++loadSeq;
+ loadGame(g,seq);
  frame.focus()
 }
 function leave(){
  if(!playing)return;
- playing=false;full=false;keepStageOnExit=false;$('#back').hidden=false;
+ playing=false;full=false;keepStageOnExit=false;loadSeq++;if(loadAbort)loadAbort.abort();loadAbort=null;awaitingLoad=false;$('#back').hidden=false;
  if(document.fullscreenElement===stage)document.exitFullscreen().catch(()=>{});
  else if(document.webkitFullscreenElement===stage)document.webkitExitFullscreen();
- hideLoading();frame.src='about:blank';stage.hidden=true;document.body.style.overflow='';$('main').inert=false;previous.focus({preventScroll:true})
+ hideLoading();frame.removeAttribute('srcdoc');frame.src='about:blank';stage.hidden=true;document.body.style.overflow='';$('main').inert=false;previous.focus({preventScroll:true})
 }
 function toggleGameFullscreen(){
  if(!playing)return;
@@ -163,21 +236,23 @@ document.addEventListener('fullscreenchange',onFull);
 document.addEventListener('webkitfullscreenchange',onFull);
 window.onkeydown=e=>{if(playing&&e.key==='Escape')leave()};
 $('#back').onclick=leave;$('#go').innerHTML=playIcon;$('#go').onclick=()=>launch(active);
-for(const g of Object.keys(difficulty).map(name=>games.find(item=>item.name===name))){
- const card=$('template').content.firstElementChild.cloneNode(true),find=s=>card.querySelector(s);
- find('img').src=g.poster;find('.cover').setAttribute('aria-label','观看'+g.name+'实机演示');
- find('h2 button').textContent=g.name;
- const rating=document.createElement('span'),n=difficulty[g.name];
- rating.className='rating';rating.setAttribute('aria-label','难度 '+n+' 星');
- rating.innerHTML='难度 <span class="stars" aria-hidden="true">'+'★'.repeat(n)+'</span>';
- find('h2').append(rating);find('.desc').textContent=g.desc;
- find('.cover').onclick=()=>preview(g);if(!g.demo)find('.watch').textContent='演示待补充';
- g.button=find('.action');g.button.innerHTML=g.native?'启动游戏 ↗':playIcon;g.button.onclick=find('h2 button').onclick=()=>launch(g);
- for(const label of g.tags){let span=document.createElement('span');span.textContent=label;find('.tags').append(span)}
- $('#shelf').append(card)
-}
-
 window.addEventListener('load',()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
  document.querySelector('.notice').classList.add('show')
-})),{once:true})
+})),{once:true});
+(async()=>{
+ await initAssetBase();
+ for(const g of Object.keys(difficulty).map(name=>games.find(item=>item.name===name))){
+  const card=$('template').content.firstElementChild.cloneNode(true),find=s=>card.querySelector(s);
+  setImage(find('img'),g.poster);find('.cover').setAttribute('aria-label','观看'+g.name+'实机演示');
+  find('h2 button').textContent=g.name;
+  const rating=document.createElement('span'),n=difficulty[g.name];
+  rating.className='rating';rating.setAttribute('aria-label','难度 '+n+' 星');
+  rating.innerHTML='难度 <span class="stars" aria-hidden="true">'+'★'.repeat(n)+'</span>';
+  find('h2').append(rating);find('.desc').textContent=g.desc;
+  find('.cover').onclick=()=>preview(g);if(!g.demo)find('.watch').textContent='演示待补充';
+  g.button=find('.action');g.button.innerHTML=g.native?'启动游戏 ↗':playIcon;g.button.onclick=find('h2 button').onclick=()=>launch(g);
+  for(const label of g.tags){let span=document.createElement('span');span.textContent=label;find('.tags').append(span)}
+  $('#shelf').append(card)
+ }
+})();
 </script></body></html>
