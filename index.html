@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f5faff">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://testingcf.jsdelivr.net" crossorigin>
-<link rel="dns-prefetch" href="https://gcore.jsdelivr.net">
+<link rel="preconnect" href="https://gcore.jsdelivr.net" crossorigin>
 <link rel="dns-prefetch" href="https://fastly.jsdelivr.net">
 <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 <title>游戏库</title>
@@ -116,20 +116,26 @@ const CDN_BASES=[
  'https://fastly.jsdelivr.net/gh/jjlin111/gamehub@'+CDN_REV+'/',
  'https://cdn.jsdelivr.net/gh/jjlin111/gamehub@'+CDN_REV+'/'
 ];
+const CDN_PRIMARY=CDN_BASES.slice(0,2),CDN_SECONDARY=CDN_BASES.slice(2);
 let assetBase='';
-function pickAssetBase(){
+function raceBase(bases,limit){
  return new Promise(resolve=>{
-  let remaining=CDN_BASES.length,finished=false;
-  const finish=base=>{if(finished)return;finished=true;clearTimeout(guard);resolve(base)};
-  const guard=setTimeout(()=>finish(''),1800);
-  for(const base of CDN_BASES){
-   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),1500);
-   fetch(base+'favicon.svg',{cache:'no-store',signal:ctrl.signal})
-    .then(r=>{if(!r.ok)throw 0;return r.text()})
+  let remaining=bases.length,finished=false;
+  const ctrls=[];
+  const finish=base=>{if(finished)return;finished=true;clearTimeout(guard);ctrls.forEach(c=>{try{c.abort()}catch{}});resolve(base)};
+  const guard=setTimeout(()=>finish(''),limit+300);
+  for(const base of bases){
+   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),limit);
+   ctrls.push(ctrl);
+   fetch(base+'assets/posters/06-spell-words.webp',{cache:'no-store',signal:ctrl.signal})
+    .then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()})
     .then(()=>{clearTimeout(timer);finish(base)})
     .catch(()=>{clearTimeout(timer);if(--remaining===0)finish('')});
   }
  });
+}
+async function pickAssetBase(){
+ return await raceBase(CDN_PRIMARY,1800)||await raceBase(CDN_SECONDARY,1200);
 }
 async function initAssetBase(){
  let saved=null;
